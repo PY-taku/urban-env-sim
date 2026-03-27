@@ -1,0 +1,537 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<title>Urban Env Sim — Tokyo Tower</title>
+<link href="https://unpkg.com/maplibre-gl@4/dist/maplibre-gl.css" rel="stylesheet">
+<script src="https://unpkg.com/maplibre-gl@4/dist/maplibre-gl.js"></script>
+<style>
+@import url('https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600&display=swap');
+:root{
+  --bg:#0a0f14;--panel:rgba(10,15,20,.94);--border:rgba(0,200,160,.2);
+  --teal:#00c8a0;--red:#e05040;--dim:#4a6878;--text:#c8dde8;
+  --mono:'IBM Plex Mono',monospace;
+}
+*{margin:0;padding:0;box-sizing:border-box;}
+body{background:var(--bg);}
+#map{position:absolute;inset:0;}
+
+/* ── Left Panel ── */
+.panel{
+  position:absolute;top:10px;left:10px;
+  background:var(--panel);border:1px solid var(--border);
+  padding:14px;min-width:230px;color:var(--text);
+  border-radius:3px;backdrop-filter:blur(8px);
+  font-family:var(--mono);
+}
+.ptit{font-size:9px;letter-spacing:.18em;color:var(--teal);
+  margin-bottom:12px;text-transform:uppercase;}
+.row{display:flex;justify-content:space-between;font-size:11px;
+  margin-bottom:5px;align-items:center;}
+.val{color:var(--teal);font-weight:600;}
+.val.hot{color:var(--red);}
+.divider{height:1px;background:var(--border);margin:10px 0;}
+
+/* Classification toggles */
+.cls-list{margin-top:4px;}
+.cls-item{display:flex;align-items:center;gap:7px;padding:4px 2px;
+  cursor:pointer;border-radius:2px;transition:background .15s;
+  font-size:11px;user-select:none;}
+.cls-item:hover{background:rgba(255,255,255,.04);}
+.cls-cb{width:12px;height:12px;border:1px solid var(--border);border-radius:2px;
+  flex-shrink:0;display:flex;align-items:center;justify-content:center;font-size:9px;}
+.cls-item.on .cls-cb{background:var(--teal);border-color:var(--teal);color:#000;}
+.cls-dot{width:7px;height:7px;border-radius:50%;flex-shrink:0;}
+
+/* Buttons */
+.btns{display:flex;gap:4px;margin-top:10px;flex-wrap:wrap;}
+.btn{background:transparent;border:1px solid var(--border);
+  color:var(--dim);font-family:var(--mono);font-size:9px;
+  padding:5px 10px;cursor:pointer;transition:all .18s;border-radius:2px;}
+.btn:hover,.btn.on{border-color:var(--teal);color:var(--teal);
+  background:rgba(0,200,160,.07);}
+
+/* Scenario buttons */
+.sc-btns{display:grid;grid-template-columns:1fr 1fr;gap:3px;margin-top:6px;}
+.sc-btn{background:transparent;border:1px solid var(--border);
+  color:var(--dim);font-family:var(--mono);font-size:9px;
+  padding:5px 4px;cursor:pointer;transition:all .18s;text-align:center;border-radius:2px;}
+.sc-btn:hover,.sc-btn.on{border-color:var(--teal);color:var(--teal);
+  background:rgba(0,200,160,.07);}
+
+/* Slider */
+.slider-row{margin:8px 0;}
+.slider-label{display:flex;justify-content:space-between;font-size:10px;
+  color:var(--dim);margin-bottom:3px;}
+.slider-label span{color:var(--teal);}
+input[type=range]{-webkit-appearance:none;width:100%;height:3px;
+  background:linear-gradient(to right,var(--teal) 0%,var(--teal) 50%,var(--border) 50%);
+  border-radius:2px;outline:none;cursor:pointer;}
+input[type=range].temp{
+  background:linear-gradient(to right,#1040a0,#2080d0,#40b870,#f0a030,#e05040);}
+input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:11px;height:11px;
+  border-radius:50%;background:#fff;border:2px solid var(--teal);}
+
+/* Progress */
+.progress{height:2px;background:var(--border);border-radius:1px;
+  margin-top:8px;overflow:hidden;display:none;}
+.progress.on{display:block;}
+.progress-fill{height:100%;background:var(--teal);width:0%;transition:width .3s;}
+
+/* ── Legend ── */
+.legend{position:absolute;bottom:28px;right:10px;
+  background:var(--panel);border:1px solid var(--border);
+  padding:10px 12px;color:var(--text);border-radius:3px;
+  font-family:var(--mono);min-width:150px;display:none;}
+.legend.on{display:block;}
+.ltit{font-size:9px;color:var(--teal);margin-bottom:5px;letter-spacing:.1em;}
+.lbar{height:7px;border-radius:2px;margin-bottom:3px;
+  background:linear-gradient(to right,#1040a0,#2080d0,#40b870,#f0a030,#e05040);}
+.llabs{display:flex;justify-content:space-between;font-size:9px;color:var(--dim);}
+
+/* ── Info toast ── */
+.toast{position:absolute;top:10px;left:50%;transform:translateX(-50%);
+  background:rgba(0,200,160,.12);border:1px solid var(--teal);
+  color:var(--teal);font-family:var(--mono);font-size:10px;
+  padding:5px 14px;border-radius:2px;display:none;pointer-events:none;}
+.toast.on{display:block;}
+
+/* Loading overlay */
+#loading{position:absolute;inset:0;background:var(--bg);
+  display:flex;flex-direction:column;align-items:center;justify-content:center;
+  font-family:var(--mono);color:var(--teal);z-index:100;transition:opacity .5s;}
+#loading.done{opacity:0;pointer-events:none;}
+.spinner{width:32px;height:32px;border:2px solid var(--border);
+  border-top-color:var(--teal);border-radius:50%;animation:spin .8s linear infinite;
+  margin-bottom:12px;}
+@keyframes spin{to{transform:rotate(360deg);}}
+#loading p{font-size:11px;color:var(--dim);margin-top:6px;}
+</style>
+</head>
+<body>
+
+<!-- Loading -->
+<div id="loading">
+  <div class="spinner"></div>
+  <div>URBAN ENV SIM</div>
+  <p id="loadMsg">地図を読み込み中...</p>
+</div>
+
+<!-- Map -->
+<div id="map"></div>
+
+<!-- Left Panel -->
+<div class="panel">
+  <div class="ptit">Urban Env Sim / Tokyo Tower</div>
+
+  <!-- Stats -->
+  <div class="row"><span>エリア</span><span class="val">東京タワー周辺</span></div>
+  <div class="row"><span>シナリオ</span><span class="val" id="scName">現状維持</span></div>
+  <div class="row"><span>平均気温</span><span class="val" id="stMean">--.-℃</span></div>
+  <div class="row"><span>最高気温</span><span class="val hot" id="stMax">--.-℃</span></div>
+  <div class="row"><span>最低気温</span><span class="val" id="stMin">--.-℃</span></div>
+  <div class="row"><span>現状比</span><span class="val" id="stDiff">—</span></div>
+
+  <div class="divider"></div>
+
+  <!-- Temp slider -->
+  <div class="slider-row">
+    <div class="slider-label">気温 T_ambient <span id="vT">35℃</span></div>
+    <input type="range" class="temp" id="sT" min="0" max="45" value="35" step="1"
+      oninput="document.getElementById('vT').textContent=this.value+'℃'">
+  </div>
+
+  <!-- Classification -->
+  <div style="font-size:9px;letter-spacing:.12em;color:var(--dim);
+    text-transform:uppercase;margin-bottom:6px;">LAS Classification</div>
+  <div class="cls-list" id="clsList"></div>
+
+  <div class="divider"></div>
+
+  <!-- Scenario -->
+  <div style="font-size:9px;letter-spacing:.12em;color:var(--dim);
+    text-transform:uppercase;margin-bottom:5px;">Scenario</div>
+  <div class="sc-btns">
+    <button class="sc-btn on" id="sc0" onclick="setSc(0)">現状維持</button>
+    <button class="sc-btn" id="sc1" onclick="setSc(1)">植生50%伐採</button>
+    <button class="sc-btn" id="sc2" onclick="setSc(2)">植生全伐採</button>
+    <button class="sc-btn" id="sc3" onclick="setSc(3)">緑化+50%</button>
+  </div>
+
+  <!-- Action buttons -->
+  <div class="btns">
+    <button class="btn on" id="btnRun" onclick="runSim()">▶ RUN SIM</button>
+    <button class="btn on" id="btnHeat" onclick="toggleHeat()">⊞ HEATMAP</button>
+    <button class="btn on" id="btnPts" onclick="togglePts()">● POINTS</button>
+  </div>
+
+  <!-- Progress -->
+  <div class="progress" id="prog"><div class="progress-fill" id="progFill"></div></div>
+</div>
+
+<!-- Legend -->
+<div class="legend" id="legend">
+  <div class="ltit">TEMPERATURE (℃)</div>
+  <div class="lbar"></div>
+  <div class="llabs">
+    <span id="lgL">低</span><span id="lgM">中</span><span id="lgH">高</span>
+  </div>
+</div>
+
+<!-- Toast -->
+<div class="toast" id="toast"></div>
+
+<script>
+// ══════════════════════════════════════════════
+// Config
+// ══════════════════════════════════════════════
+const COPC_URL = 'https://gsvrg.ipri.aist.go.jp/3ddb-pds/copc/114112.copc.laz';
+const CENTER   = [139.7454, 35.6586];
+const BBOX     = {minLon:139.743,maxLon:139.752,minLat:35.656,maxLat:35.662};
+
+const CLS_DEF = [
+  {id:2,  name:'Ground（地面）',  color:'#8B6040', on:true,  alpha:.03,absorb:.70,emit: 0},
+  {id:3,  name:'Low Veg（低木）', color:'#90C830', on:true,  alpha:.05,absorb:.20,emit:-2},
+  {id:4,  name:'Med Veg（中木）', color:'#40A820', on:true,  alpha:.06,absorb:.15,emit:-3},
+  {id:5,  name:'High Veg（高木）',color:'#207810', on:true,  alpha:.07,absorb:.10,emit:-4},
+  {id:6,  name:'Building（建物）',color:'#C09060', on:true,  alpha:.04,absorb:.90,emit: 1},
+  {id:9,  name:'Water（水面）',   color:'#4090D0', on:true,  alpha:.08,absorb:.10,emit:-1},
+  {id:11, name:'Road（道路）',    color:'#888888', on:true,  alpha:.03,absorb:.80,emit:.5},
+];
+
+const SC_NAMES = ['現状維持','植生50%伐採','植生全伐採','緑化+50%'];
+
+// ══════════════════════════════════════════════
+// State
+// ══════════════════════════════════════════════
+let map, ptsData=null, tempField=null, baselineField=null;
+let GRID=96, curSc=0, heatVis=true, ptsVis=true;
+
+// ══════════════════════════════════════════════
+// Map init
+// ══════════════════════════════════════════════
+function initMap(){
+  map = new maplibregl.Map({
+    container:'map',
+    style:'https://tile.openstreetmap.jp/styles/osm-bright-ja/style.json',
+    center:CENTER, zoom:15, pitch:50, bearing:-20,
+    antialias:true
+  });
+  map.addControl(new maplibregl.NavigationControl(),'top-right');
+  map.addControl(new maplibregl.ScaleControl(),'bottom-left');
+
+  map.on('load',()=>{
+    setLoad('点群データを準備中...');
+    loadPoints();
+  });
+  map.on('error',e=>console.warn('Map error:',e));
+}
+
+// ══════════════════════════════════════════════
+// Classification UI
+// ══════════════════════════════════════════════
+function buildClsUI(){
+  const el=document.getElementById('clsList');
+  el.innerHTML='';
+  CLS_DEF.forEach(c=>{
+    const d=document.createElement('div');
+    d.className='cls-item on'; d.id='ci_'+c.id;
+    d.innerHTML=`<div class="cls-cb">✓</div>
+      <div class="cls-dot" style="background:${c.color}"></div>
+      <span>${c.name}</span>`;
+    d.onclick=()=>{
+      c.on=!c.on;
+      d.classList.toggle('on',c.on);
+      d.querySelector('.cls-cb').textContent=c.on?'✓':'';
+      updatePtsLayer();
+    };
+    el.appendChild(d);
+  });
+}
+
+// ══════════════════════════════════════════════
+// Point cloud — generate demo data
+// (Real COPC streaming needs maplibre-copc-layer)
+// ══════════════════════════════════════════════
+function loadPoints(){
+  // デモ点群を生成（実際のCOPC座標に合わせる）
+  setLoad('点群生成中...');
+  setTimeout(()=>{
+    const n=60000;
+    const features=[];
+    const lonSpan=BBOX.maxLon-BBOX.minLon;
+    const latSpan=BBOX.maxLat-BBOX.minLat;
+
+    for(let i=0;i<n;i++){
+      const angle=Math.random()*Math.PI*2;
+      const r=Math.pow(Math.random(),.55);
+      const cx=CENTER[0]+(r*Math.cos(angle)*lonSpan*.52);
+      const cy=CENTER[1]+(r*Math.sin(angle)*latSpan*.52);
+      const d=Math.sqrt((cx-CENTER[0])**2*10+(cy-CENTER[1])**2*10);
+
+      let cls;
+      // 東京タワー中心
+      if(d<0.0006) cls=6;
+      // 芝公園
+      else if(cx<CENTER[0]-0.003&&cy>CENTER[1]){
+        const r2=Math.random();
+        cls=r2<.12?5:r2<.28?4:r2<.42?3:2;
+      }
+      // 道路
+      else if(Math.abs(cx-CENTER[0]-0.002)<0.0004||Math.abs(cy-CENTER[1]+0.001)<0.0003) cls=11;
+      // 建物密集
+      else if(cx>CENTER[0]+0.003||(cy<CENTER[1]-0.003)) cls=6;
+      else{const r2=Math.random();cls=r2<.13?5:r2<.27?4:r2<.42?3:r2<.7?2:6;}
+
+      const def=CLS_DEF.find(d=>d.id===cls)||CLS_DEF[0];
+      features.push({
+        type:'Feature',
+        geometry:{type:'Point',coordinates:[cx,cy]},
+        properties:{cls,color:def.color}
+      });
+    }
+    ptsData={type:'FeatureCollection',features};
+
+    addSourcesAndLayers();
+    doneLoading();
+    toast('60,000点 読み込み完了');
+  },200);
+}
+
+function addSourcesAndLayers(){
+  // 点群ソース
+  if(!map.getSource('pts')){
+    map.addSource('pts',{type:'geojson',data:ptsData});
+    map.addLayer({
+      id:'pts-layer',type:'circle',source:'pts',
+      paint:{
+        'circle-color':['get','color'],
+        'circle-radius':['interpolate',['linear'],['zoom'],14,1.5,16,2.5,18,4],
+        'circle-opacity':.8
+      }
+    });
+  }
+
+  // 温度オーバーレイソース（初期は空）
+  if(!map.getSource('thermal')){
+    map.addSource('thermal',{type:'geojson',
+      data:{type:'FeatureCollection',features:[]}});
+    map.addLayer({
+      id:'heat-layer',type:'fill',source:'thermal',
+      paint:{
+        'fill-color':['interpolate',['linear'],['get','ratio'],
+          0,'#1040a0', .25,'#2080d0', .5,'#40b870', .75,'#f0a030', 1,'#e05040'],
+        'fill-opacity':.65
+      }
+    });
+    // 点群は熱マップの上に
+    map.moveLayer('pts-layer');
+  }
+
+  // クリックポップアップ
+  map.on('click','heat-layer',e=>{
+    if(!e.features.length) return;
+    const t=e.features[0].properties.temp;
+    const r=e.features[0].properties.ratio;
+    new maplibregl.Popup({closeButton:false})
+      .setLngLat(e.lngLat)
+      .setHTML(`<div style="font-family:monospace;font-size:12px;padding:2px 4px">
+        <b>${t.toFixed(2)}℃</b><br>
+        <span style="color:#888;font-size:10px">ratio: ${(r*100).toFixed(1)}%</span>
+      </div>`)
+      .addTo(map);
+  });
+  map.on('mouseenter','heat-layer',()=>map.getCanvas().style.cursor='crosshair');
+  map.on('mouseleave','heat-layer',()=>map.getCanvas().style.cursor='');
+}
+
+// ══════════════════════════════════════════════
+// Thermal Diffusion Simulation (JS)
+// ══════════════════════════════════════════════
+function buildParamGrid(scenarioId){
+  const G=GRID;
+  const aG=new Float32Array(G*G).fill(.03);
+  const abG=new Float32Array(G*G).fill(.5);
+  const eG=new Float32Array(G*G).fill(0);
+  const cG=new Int32Array(G*G).fill(0);
+  if(!ptsData) return {aG,abG,eG};
+
+  const lonSpan=BBOX.maxLon-BBOX.minLon;
+  const latSpan=BBOX.maxLat-BBOX.minLat;
+
+  ptsData.features.forEach(f=>{
+    let cls=f.properties.cls;
+    // シナリオ変換
+    if(scenarioId===1&&[3,4,5].includes(cls)&&Math.random()<.5) cls=2;
+    if(scenarioId===2&&[3,4,5].includes(cls)) cls=2;
+    if(scenarioId===3&&cls===2&&Math.random()<.5) cls=Math.random()<.4?5:4;
+    // OFF クラス
+    const def=CLS_DEF.find(d=>d.id===cls);
+    const eff=(!def||!def.on)?CLS_DEF[0]:def;
+    const [lon,lat]=f.geometry.coordinates;
+    const px=Math.floor((lon-BBOX.minLon)/lonSpan*G);
+    const py=Math.floor((lat-BBOX.minLat)/latSpan*G);
+    if(px<0||px>=G||py<0||py>=G) return;
+    const idx=py*G+px;
+    aG[idx]+=eff.alpha; abG[idx]+=eff.absorb; eG[idx]+=eff.emit;
+    cG[idx]++;
+  });
+  for(let i=0;i<G*G;i++) if(cG[i]>0){
+    aG[i]/=cG[i]; abG[i]/=cG[i]; eG[i]/=cG[i];
+  }
+  return {aG,abG,eG};
+}
+
+function runDiffusion(params,Tamb,steps){
+  const G=GRID, DT=.025;
+  const {aG,abG,eG}=params;
+  let T=new Float32Array(G*G).fill(Tamb);
+  const Tn=new Float32Array(G*G);
+  for(let s=0;s<steps;s++){
+    for(let i=1;i<G-1;i++) for(let j=1;j<G-1;j++){
+      const idx=i*G+j;
+      const lap=T[(i+1)*G+j]+T[(i-1)*G+j]+T[i*G+j+1]+T[i*G+j-1]-4*T[idx];
+      Tn[idx]=Math.max(0,T[idx]+DT*(aG[idx]*lap+abG[idx]*(Tamb-T[idx])+eG[idx]));
+    }
+    for(let j=0;j<G;j++){Tn[j]=Tamb;Tn[(G-1)*G+j]=Tamb;}
+    for(let i=0;i<G;i++){Tn[i*G]=Tamb;Tn[i*G+G-1]=Tamb;}
+    T.set(Tn);
+  }
+  return T;
+}
+
+function tick(){return new Promise(r=>setTimeout(r,0));}
+
+async function runSim(){
+  const Tamb=parseInt(document.getElementById('sT').value);
+  const steps=400;
+  setProg(true,0);
+  document.getElementById('btnRun').textContent='⏳ 計算中...';
+
+  // ベースライン
+  if(!baselineField){
+    setProg(true,.2); await tick();
+    baselineField=runDiffusion(buildParamGrid(0),Tamb,steps);
+  }
+  setProg(true,.5); await tick();
+  tempField=runDiffusion(buildParamGrid(curSc),Tamb,steps);
+  setProg(true,.9); await tick();
+
+  updateHeatLayer();
+  updateStats();
+  setProg(false);
+  document.getElementById('btnRun').textContent='▶ RUN SIM';
+  document.getElementById('legend').classList.add('on');
+  if(heatVis) map.setLayoutProperty('heat-layer','visibility','visible');
+  toast('シミュレーション完了');
+}
+
+// ══════════════════════════════════════════════
+// Update MapLibre heatmap layer
+// ══════════════════════════════════════════════
+function updateHeatLayer(){
+  if(!tempField||!map.getSource('thermal')) return;
+  const G=GRID;
+  const lonSpan=BBOX.maxLon-BBOX.minLon;
+  const latSpan=BBOX.maxLat-BBOX.minLat;
+  const dLon=lonSpan/G, dLat=latSpan/G;
+  let tmin=Infinity, tmax=-Infinity;
+  for(let i=0;i<G*G;i++){tmin=Math.min(tmin,tempField[i]);tmax=Math.max(tmax,tempField[i]);}
+
+  const features=[];
+  for(let i=0;i<G;i++) for(let j=0;j<G;j++){
+    const t=tempField[i*G+j];
+    const ratio=(t-tmin)/(tmax-tmin+1e-9);
+    const lo0=BBOX.minLon+j*dLon, lo1=lo0+dLon;
+    const la0=BBOX.minLat+i*dLat, la1=la0+dLat;
+    features.push({
+      type:'Feature',
+      geometry:{type:'Polygon',coordinates:[[[lo0,la0],[lo1,la0],[lo1,la1],[lo0,la1],[lo0,la0]]]},
+      properties:{temp:Math.round(t*100)/100,ratio:Math.round(ratio*1000)/1000}
+    });
+  }
+  map.getSource('thermal').setData({type:'FeatureCollection',features});
+
+  document.getElementById('lgL').textContent=tmin.toFixed(1)+'℃';
+  document.getElementById('lgM').textContent=((tmin+tmax)/2).toFixed(1)+'℃';
+  document.getElementById('lgH').textContent=tmax.toFixed(1)+'℃';
+}
+
+function updateStats(){
+  if(!tempField) return;
+  const G=GRID;
+  let sum=0,hot=-Infinity,cool=Infinity;
+  for(let i=0;i<G*G;i++){sum+=tempField[i];hot=Math.max(hot,tempField[i]);cool=Math.min(cool,tempField[i]);}
+  const mean=sum/(G*G);
+  document.getElementById('stMean').textContent=mean.toFixed(2)+'℃';
+  document.getElementById('stMax').textContent=hot.toFixed(2)+'℃';
+  document.getElementById('stMin').textContent=cool.toFixed(2)+'℃';
+  if(baselineField){
+    let ds=0; for(let i=0;i<G*G;i++) ds+=tempField[i]-baselineField[i];
+    const diff=ds/(G*G);
+    const el=document.getElementById('stDiff');
+    el.textContent=(diff>=0?'+':'')+diff.toFixed(2)+'℃';
+    el.style.color=diff>.05?'var(--red)':diff<-.05?'var(--teal)':'var(--text)';
+  }
+}
+
+function updatePtsLayer(){
+  if(!ptsData||!map.getSource('pts')) return;
+  const newFeatures=ptsData.features.filter(f=>{
+    const def=CLS_DEF.find(d=>d.id===f.properties.cls);
+    return !def||def.on;
+  });
+  map.getSource('pts').setData({type:'FeatureCollection',features:newFeatures});
+}
+
+// ══════════════════════════════════════════════
+// Controls
+// ══════════════════════════════════════════════
+function setSc(id){
+  curSc=id;
+  for(let i=0;i<4;i++) document.getElementById('sc'+i)?.classList.toggle('on',i===id);
+  document.getElementById('scName').textContent=SC_NAMES[id];
+  // シナリオ変更時はベースラインをリセットしない（現状比を保持）
+  tempField=null;
+}
+
+function toggleHeat(){
+  heatVis=!heatVis;
+  if(map.getLayer('heat-layer'))
+    map.setLayoutProperty('heat-layer','visibility',heatVis?'visible':'none');
+  document.getElementById('btnHeat').classList.toggle('on',heatVis);
+}
+
+function togglePts(){
+  ptsVis=!ptsVis;
+  if(map.getLayer('pts-layer'))
+    map.setLayoutProperty('pts-layer','visibility',ptsVis?'visible':'none');
+  document.getElementById('btnPts').classList.toggle('on',ptsVis);
+}
+
+// ══════════════════════════════════════════════
+// Helpers
+// ══════════════════════════════════════════════
+function setLoad(msg){document.getElementById('loadMsg').textContent=msg;}
+function doneLoading(){
+  document.getElementById('loading').classList.add('done');
+}
+function setProg(on,pct){
+  const p=document.getElementById('prog');
+  p.classList.toggle('on',on);
+  if(pct!==undefined) document.getElementById('progFill').style.width=(pct*100)+'%';
+}
+function toast(msg){
+  const t=document.getElementById('toast');
+  t.textContent=msg; t.classList.add('on');
+  setTimeout(()=>t.classList.remove('on'),2500);
+}
+
+// ══════════════════════════════════════════════
+// Boot
+// ══════════════════════════════════════════════
+buildClsUI();
+initMap();
+</script>
+</body>
+</html>
